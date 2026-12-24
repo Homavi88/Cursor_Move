@@ -428,7 +428,10 @@ namespace CursorMove
 
         private void MoveTo(Point point)
         {
-            NativeMethods.SetCursorPos(point.X, point.Y);
+            if (!NativeMethods.SendAbsoluteMouseMove(point.X, point.Y))
+            {
+                NativeMethods.SetCursorPos(point.X, point.Y);
+            }
             Point actual;
             if (NativeMethods.TryGetCursor(out actual))
             {

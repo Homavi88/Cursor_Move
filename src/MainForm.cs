@@ -17,6 +17,8 @@ namespace CursorMove
         private readonly CursorMover mover;
         private AppConfig config;
         private bool awakeHeld;
+        private bool screenSaveKnown;
+        private bool screenSaveWasActive;
 
         public MainForm()
         {
@@ -28,9 +30,13 @@ namespace CursorMove
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             MinimizeBox = true;
+            AutoScaleDimensions = new SizeF(96f, 96f);
+            AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(460, 340);
             Font = new Font("Segoe UI", 9.75f);
             BackColor = Color.FromArgb(245, 247, 250);
+            KeyPreview = true;
+            KeyDown += OnKeyDown;
 
             Label title = new Label();
             title.Text = "Перемещение курсора";
@@ -95,7 +101,6 @@ namespace CursorMove
             detailLabel.AutoSize = false;
             detailLabel.Location = new Point(20, 252);
             detailLabel.Size = new Size(420, 40);
-            detailLabel.Text = "Сдвиньте мышь сами, чтобы остановить движение.";
 
             configLabel = new Label();
             configLabel.AutoSize = false;
@@ -119,6 +124,7 @@ namespace CursorMove
             awakeTimer.Tick += OnAwakeTick;
 
             LoadConfig(true);
+            ShowIdleHint();
             FormClosing += OnFormClosing;
         }
 
@@ -129,6 +135,18 @@ namespace CursorMove
             if (selectMode)
             {
                 SelectMode(config.Mode);
+            }
+        }
+
+        private void ShowIdleHint()
+        {
+            if (config != null && !config.StopOnUserMove)
+            {
+                detailLabel.Text = "Остановить движение можно кнопкой «Стоп» или клавишей Esc.";
+            }
+            else
+            {
+                detailLabel.Text = "Сдвиньте мышь сами, нажмите «Стоп» или Esc, чтобы остановить движение.";
             }
         }
 
@@ -171,7 +189,14 @@ namespace CursorMove
             reloadButton.Enabled = false;
             statusLabel.Text = "Состояние: работает";
             statusLabel.ForeColor = Color.FromArgb(16, 120, 64);
-            detailLabel.Text = "Режим: " + mode + ". Чтобы остановить, сдвиньте мышь или нажмите «Стоп».";
+            if (config.StopOnUserMove)
+            {
+                detailLabel.Text = "Режим: " + mode + ". Чтобы остановить, сдвиньте мышь, нажмите «Стоп» или Esc.";
+            }
+            else
+            {
+                detailLabel.Text = "Режим: " + mode + ". Сдвиг мыши движение не останавливает. Нажмите «Стоп» или Esc.";
+            }
             HoldAwake(config.KeepAwake);
             mover.Start(config, mode);
         }
@@ -181,12 +206,21 @@ namespace CursorMove
             mover.Stop("Движение остановлено кнопкой «Стоп».");
         }
 
+        private void OnKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Escape && mover.IsRunning)
+            {
+                mover.Stop("Движение остановлено клавишей Esc.");
+                e.Handled = true;
+            }
+        }
+
         private void OnReloadClick(object sender, EventArgs e)
         {
             LoadConfig(true);
             statusLabel.Text = "Состояние: настройки перечитаны";
             statusLabel.ForeColor = Color.FromArgb(30, 30, 30);
-            detailLabel.Text = "Можно выбрать режим и нажать «Старт».";
+            ShowIdleHint();
         }
 
         private void OnMoverStopped(string reason)
@@ -213,6 +247,8 @@ namespace CursorMove
 
         private void HoldAwake(bool enable)
         {
+            SuppressScreenSave();
+            awakeTimer.Start();
             if (!enable)
             {
                 return;
@@ -220,7 +256,6 @@ namespace CursorMove
             NativeMethods.SetThreadExecutionState(
                 NativeMethods.ES_CONTINUOUS | NativeMethods.ES_SYSTEM_REQUIRED | NativeMethods.ES_DISPLAY_REQUIRED);
             awakeHeld = true;
-            awakeTimer.Start();
         }
 
         private void ReleaseAwake()
@@ -231,14 +266,40 @@ namespace CursorMove
                 NativeMethods.SetThreadExecutionState(NativeMethods.ES_CONTINUOUS);
                 awakeHeld = false;
             }
+            RestoreScreenSave();
+        }
+
+        private void SuppressScreenSave()
+        {
+            bool active;
+            screenSaveKnown = NativeMethods.TryGetScreenSaveActive(out active);
+            screenSaveWasActive = active;
+            if (screenSaveKnown && screenSaveWasActive)
+            {
+                NativeMethods.SetScreenSaveActive(false);
+            }
+        }
+
+        private void RestoreScreenSave()
+        {
+            if (screenSaveKnown && screenSaveWasActive)
+            {
+                NativeMethods.SetScreenSaveActive(true);
+            }
+            screenSaveKnown = false;
+            screenSaveWasActive = false;
         }
 
         private void OnAwakeTick(object sender, EventArgs e)
         {
-            if (awakeHeld && mover.IsRunning)
+            if (mover.IsRunning)
             {
-                NativeMethods.SetThreadExecutionState(
-                    NativeMethods.ES_CONTINUOUS | NativeMethods.ES_SYSTEM_REQUIRED | NativeMethods.ES_DISPLAY_REQUIRED);
+                if (awakeHeld)
+                {
+                    NativeMethods.SetThreadExecutionState(
+                        NativeMethods.ES_CONTINUOUS | NativeMethods.ES_SYSTEM_REQUIRED | NativeMethods.ES_DISPLAY_REQUIRED);
+                }
+                NativeMethods.SetScreenSaveActive(false);
             }
         }
 

@@ -153,6 +153,10 @@ namespace CursorMove
                 }
             }
             string text = encoding.GetString(bytes);
+            if (text.Length > 0 && text[0] == '\uFEFF')
+            {
+                text = text.Substring(1);
+            }
             return text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
         }
 
