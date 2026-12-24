@@ -1,0 +1,5 @@
+*.pdb
+*.user
+bin/
+obj/
+verify-log.txt
