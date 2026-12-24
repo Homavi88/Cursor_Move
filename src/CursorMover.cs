@@ -432,16 +432,35 @@ namespace CursorMove
             {
                 NativeMethods.SetCursorPos(point.X, point.Y);
             }
-            Point actual;
-            if (NativeMethods.TryGetCursor(out actual))
+
+            Point actual = point;
+            bool arrived = false;
+            for (int i = 0; i < 40; i++)
             {
-                expected = actual;
+                if (NativeMethods.TryGetCursor(out actual) && Near(actual, point, 2))
+                {
+                    arrived = true;
+                    break;
+                }
+                Thread.Sleep(2);
             }
-            else
+
+            if (!arrived)
             {
-                expected = point;
+                NativeMethods.SetCursorPos(point.X, point.Y);
+                if (NativeMethods.TryGetCursor(out actual) && Near(actual, point, 2))
+                {
+                    arrived = true;
+                }
             }
+
+            expected = arrived ? actual : point;
             hasExpected = true;
+        }
+
+        private static bool Near(Point left, Point right, int tolerance)
+        {
+            return Math.Abs(left.X - right.X) <= tolerance && Math.Abs(left.Y - right.Y) <= tolerance;
         }
 
         private bool Wait(int intervalMs)
@@ -473,6 +492,19 @@ namespace CursorMove
             }
             int dx = Math.Abs(current.X - expected.X);
             int dy = Math.Abs(current.Y - expected.Y);
+            if (dx <= thresholdPx && dy <= thresholdPx)
+            {
+                return false;
+            }
+
+            // SendInput can still be in flight. If the cursor is only now reaching
+            // the point this program just requested, that is not a user move.
+            Point settled;
+            if (NativeMethods.TryGetCursor(out settled) && Near(settled, expected, thresholdPx))
+            {
+                expected = settled;
+                return false;
+            }
             if (dx > thresholdPx || dy > thresholdPx)
             {
                 stopRequested = true;
